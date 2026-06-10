@@ -1,24 +1,23 @@
 # Push Notification System
 
-A **scalable push notification backend** built with FastAPI, AWS SNS/SQS, and Expo Push API. Supports Android, iOS, and Web notifications with strong guarantees around delivery and idempotency.
+A **push notification backend** built with FastAPI, JWT authentication, AWS SQS, and Expo Push API. Supports Android and iOS notifications with multi-device support.
 
 ## ✨ Key Features
 
-- **Event-Driven Architecture**: FastAPI publishes to SNS, independent consumers process asynchronously
-- **Scalable Components**: Each consumer scales independently based on workload
-- **Multi-Platform**: Supports Android (FCM), iOS (APNs), and Web push via Expo
-- **At-Least-Once Delivery**: Idempotency keys prevent duplicate notifications
+- **JWT Authentication**: User registration and login with secure token-based auth
+- **Multi-Device Support**: Users can register multiple devices; notifications delivered to all active devices
+- **Async Processing**: FastAPI publishes to SQS; independent consumer processes asynchronously
+- **Multi-Platform**: Supports Android (FCM) and iOS (APNs) push via Expo
 - **Dead Letter Queue**: Failed messages automatically routed after max retries
 - **Structured Logging**: JSON logs for easy aggregation and debugging
-- **Retry Logic**: Exponential backoff with configurable max attempts
 
 ## 🏗️ Architecture
 
 ```
-FastAPI (HTTP) → SNS → SQS → Push Consumer → Expo → FCM/APNs/Web Push
-                      ↓
-                    Analytics Queue → Analytics Consumer → Database
+FastAPI (HTTP) → SQS → Push Consumer → Expo → FCM/APNs
 ```
+
+The messaging layer uses **direct SQS integration** (no SNS fan-out) since there is only a single consumer.
 
 ## 🚀 Quick Start
 
@@ -26,7 +25,7 @@ FastAPI (HTTP) → SNS → SQS → Push Consumer → Expo → FCM/APNs/Web Push
 
 - Python 3.9+
 - PostgreSQL 12+
-- AWS Account (SNS, SQS, IAM)
+- AWS Account (SQS, IAM)
 - Expo Access Token
 
 ### 1. Clone & Setup
@@ -34,7 +33,7 @@ FastAPI (HTTP) → SNS → SQS → Push Consumer → Expo → FCM/APNs/Web Push
 ```bash
 cd notification-system
 cp .env.example .env
-# Edit .env with your AWS credentials and Expo token
+# Edit .env with your AWS credentials, JWT secret key, and Expo token
 ```
 
 ### 2. Install Dependencies
@@ -48,13 +47,9 @@ pip install -r requirements.txt
 Follow the detailed guide in [AWS_SETUP.md](./AWS_SETUP.md):
 
 ```bash
-# Create SNS topic
-aws sns create-topic --name notification-topic
-
 # Create SQS queues
 aws sqs create-queue --queue-name push-queue
-aws sqs create-queue --queue-name analytics-queue
-# ... (see AWS_SETUP.md for full setup)
+aws sqs create-queue --queue-name push-dlq
 ```
 
 ### 4. Initialize Database
@@ -81,32 +76,49 @@ python -m consumers.push_consumer
 
 ### 6. Test It
 
-**Register a Device:**
+**Register a User:**
 ```bash
-curl -X POST http://localhost:8000/device/register \
+curl -X POST http://localhost:8000/auth/register \
   -H "Content-Type: application/json" \
   -d '{
-    "user_id": "user_123",
-    "token": "ExponentPushToken[your-token-here]",
-    "platform": "android"
+    "username": "testuser",
+    "email": "test@example.com",
+    "password": "securepassword"
   }'
 ```
 
-**Send Notification:**
+**Login:**
+```bash
+curl -X POST http://localhost:8000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "testuser",
+    "password": "securepassword"
+  }'
+```
+
+**Register a Device (authenticated):**
+```bash
+curl -X POST http://localhost:8000/device/register \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <your-token>" \
+  -d '{
+    "token": "ExponentPushToken[your-token-here]",
+    "device_id": "my-phone-01",
+    "device_type": "android"
+  }'
+```
+
+**Send Notification (authenticated):**
 ```bash
 curl -X POST http://localhost:8000/notify \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <your-token>" \
   -d '{
-    "user_id": "user_123",
     "title": "Hello!",
     "body": "This is a test notification",
     "data": {"action": "open_app"}
   }'
-```
-
-**Check Status:**
-```bash
-curl http://localhost:8000/notify/status/evt_<event_id>
 ```
 
 ## 📁 Project Structure
@@ -117,6 +129,7 @@ notification-system/
 │   ├── config.py              # Configuration (env vars)
 │   ├── main.py                # FastAPI app entry
 │   └── routers/
+│       ├── auth.py            # Registration and login endpoints
 │       ├── device.py          # Device registration endpoints
 │       └── notification.py    # Notification endpoints
 │
@@ -133,19 +146,17 @@ notification-system/
 │   └── schema.py              # Pydantic request/response models
 │
 ├── db/
-│   ├── session.py             # Database connection & sessions
-│   └── migrations/            # SQL migrations (if needed)
+│   └── session.py             # Database connection & sessions
 │
 ├── producers/
-│   └── sns_producer.py        # SNS message publisher
+│   └── sqs_producer.py        # Direct SQS message publisher
 │
 ├── consumers/
-│   ├── push_consumer.py       # Main notification consumer
-│   └── (analytics_consumer.py) # For future expansion
+│   └── push_consumer.py       # Main notification consumer
 │
 ├── utils/
-│   ├── logger.py              # Structured JSON logging
-│   └── retry.py               # Retry logic with backoff
+│   ├── auth.py                # JWT authentication utilities
+│   └── logger.py              # Structured JSON logging
 │
 ├── requirements.txt
 ├── .env.example
@@ -174,18 +185,60 @@ REQUESTED → QUEUED → PROCESSING → DELIVERED ✓
 
 ## 🔌 API Endpoints
 
-### Device Registration
+### Authentication
 
-**POST** `/device/register`
+**POST** `/auth/register`
 
-Register a device token for a user.
+Register a new user.
 
 ```json
 {
-  "user_id": "user_123",
+  "username": "testuser",
+  "email": "test@example.com",
+  "password": "securepassword",
+  "device_type": "android"
+}
+```
+
+Response:
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIs...",
+  "token_type": "bearer",
+  "user": {
+    "id": 1,
+    "username": "testuser",
+    "email": "test@example.com",
+    "is_active": true,
+    "created_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+**POST** `/auth/login`
+
+Authenticate and receive a JWT token.
+
+```json
+{
+  "username": "testuser",
+  "password": "securepassword",
+  "device_type": "android"
+}
+```
+
+### Device Registration
+
+**POST** `/device/register` (Authenticated)
+
+Register a device for push notifications. User identity is derived from the JWT token.
+
+```json
+{
   "token": "ExponentPushToken[xxxxx]",
-  "platform": "android",
-  "device_id": "device_uuid",
+  "device_id": "my-phone-01",
+  "device_type": "android",
+  "device_name": "Pixel 7",
   "app_version": "1.0.0"
 }
 ```
@@ -193,31 +246,31 @@ Register a device token for a user.
 Response:
 ```json
 {
-  "device_id": "device_uuid",
-  "user_id": "user_123",
-  "platform": "android",
+  "device_id": "my-phone-01",
+  "user_id": 1,
+  "device_type": "android",
   "status": "registered",
   "is_active": true,
   "timestamp": "2024-01-15T10:30:00Z"
 }
 ```
 
-### Get User Devices
+### Get My Devices
 
-**GET** `/device/user/{user_id}`
+**GET** `/device/my` (Authenticated)
 
-Get all registered devices for a user.
+Get all registered devices for the authenticated user.
 
 Response:
 ```json
 {
-  "user_id": "user_123",
+  "user_id": 1,
   "devices": [
     {
       "id": 1,
-      "user_id": "user_123",
-      "platform": "android",
-      "device_id": "device_uuid",
+      "user_id": 1,
+      "device_id": "my-phone-01",
+      "device_type": "android",
       "is_active": true,
       "last_seen_at": "2024-01-15T10:30:00Z",
       "registered_at": "2024-01-14T15:20:00Z"
@@ -229,13 +282,12 @@ Response:
 
 ### Send Notification
 
-**POST** `/notify`
+**POST** `/notify` (Authenticated)
 
-Send a notification to a user (async, queued).
+Send a notification to the authenticated user (async, queued). Delivered to all active devices.
 
 ```json
 {
-  "user_id": "user_123",
   "title": "Order Shipped",
   "body": "Your order #456 is on the way",
   "data": {
@@ -251,9 +303,9 @@ Send a notification to a user (async, queued).
 Response:
 ```json
 {
-  "event_id": "evt_550e8400e29b41d4a716446655440000",
+  "event_id": "550e8400-e29b-41d4-a716-446655440000",
   "status": "REQUESTED",
-  "user_id": "user_123",
+  "user_id": 1,
   "timestamp": "2024-01-15T10:30:00Z",
   "message": "Notification queued for delivery"
 }
@@ -261,16 +313,16 @@ Response:
 
 ### Check Notification Status
 
-**GET** `/notify/status/{event_id}`
+**GET** `/notify/status/{event_id}` (Authenticated)
 
-Check the current status of a notification.
+Check the current status of a notification (own notifications only).
 
 Response:
 ```json
 {
-  "event_id": "evt_550e8400e29b41d4a716446655440000",
+  "event_id": "550e8400-e29b-41d4-a716-446655440000",
   "status": "DELIVERED",
-  "user_id": "user_123",
+  "user_id": 1,
   "created_at": "2024-01-15T10:30:00Z",
   "delivered_at": "2024-01-15T10:30:05Z",
   "attempt_count": 1,
@@ -297,17 +349,31 @@ Response:
 
 ## 🗄️ Database Schema
 
+### users
+
+Stores registered users.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | BIGSERIAL | PRIMARY KEY |
+| username | VARCHAR(255) | UNIQUE, indexed |
+| email | VARCHAR(255) | UNIQUE, indexed |
+| password_hash | VARCHAR(255) | bcrypt hash |
+| is_active | BOOLEAN | Active flag |
+| created_at | TIMESTAMP | Creation time |
+| updated_at | TIMESTAMP | Last update |
+
 ### device_tokens
 
-Stores device tokens for push notifications.
+Stores device tokens for push notifications. Supports multiple devices per user.
 
 | Column | Type | Index | Notes |
 |--------|------|-------|-------|
 | id | BIGSERIAL | PRIMARY KEY | |
-| user_id | VARCHAR(255) | Yes | User identifier |
-| token | VARCHAR(1024) | | Expo token |
-| platform | VARCHAR(50) | Yes | android, ios, web |
-| device_id | VARCHAR(255) | | Device identifier |
+| user_id | INTEGER | Yes | FK to users.id |
+| token | VARCHAR(1024) | | Expo push token |
+| device_id | VARCHAR(255) | | Unique per user |
+| device_type | VARCHAR(50) | | android or ios |
 | device_name | VARCHAR(255) | | Device name |
 | app_version | VARCHAR(50) | | App version |
 | is_active | BOOLEAN | Yes | Active flag |
@@ -315,7 +381,7 @@ Stores device tokens for push notifications.
 | registered_at | TIMESTAMP | | Registration time |
 | updated_at | TIMESTAMP | | Last update |
 
-**Constraint:** `UNIQUE(user_id, token)`
+**Constraint:** `UNIQUE(user_id, device_id)`
 
 ### notification_log
 
@@ -325,7 +391,7 @@ Tracks all notification lifecycle events.
 |--------|------|-------|
 | id | BIGSERIAL | PRIMARY KEY |
 | event_id | VARCHAR(36) | UNIQUE, UUID |
-| user_id | VARCHAR(255) | Target user |
+| user_id | INTEGER | FK to users.id |
 | title | VARCHAR(255) | Notification title |
 | body | TEXT | Notification body |
 | data | JSONB | Additional data |
@@ -336,20 +402,6 @@ Tracks all notification lifecycle events.
 | created_at | TIMESTAMP | Creation time |
 | delivered_at | TIMESTAMP | Delivery time |
 
-### notification_receipts
-
-Stores Expo delivery confirmations.
-
-| Column | Type | Notes |
-|--------|------|-------|
-| id | BIGSERIAL | PRIMARY KEY |
-| event_id | VARCHAR(36) | Related event |
-| expo_ticket_id | VARCHAR(255) | UNIQUE, Expo ticket |
-| user_id | VARCHAR(255) | Target user |
-| status | VARCHAR(50) | ok, error, delivered |
-| details | JSONB | Receipt details |
-| received_at | TIMESTAMP | Receipt time |
-
 ## ⚙️ Configuration
 
 All configuration is environment-based. See `.env.example` for all options.
@@ -357,6 +409,9 @@ All configuration is environment-based. See `.env.example` for all options.
 **Critical Settings:**
 
 ```env
+# JWT
+JWT_SECRET_KEY=change-this-to-a-secure-random-key
+
 # Database
 DATABASE_URL=postgresql://user:password@localhost:5432/notifications
 
@@ -364,7 +419,6 @@ DATABASE_URL=postgresql://user:password@localhost:5432/notifications
 AWS_REGION=us-east-1
 AWS_ACCESS_KEY_ID=xxx
 AWS_SECRET_ACCESS_KEY=xxx
-SNS_TOPIC_ARN=arn:aws:sns:us-east-1:123456789012:notification-topic
 SQS_PUSH_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/123456789012/push-queue
 
 # Expo
@@ -386,8 +440,8 @@ Structured JSON logging for easy aggregation:
   "timestamp": "2024-01-15T10:30:00Z",
   "level": "INFO",
   "message": "Notification delivered",
-  "event_id": "evt_550e8400e29b41d4a716446655440000",
-  "user_id": "user_123",
+  "event_id": "550e8400-e29b-41d4-a716-446655440000",
+  "user_id": 1,
   "module": "push_consumer"
 }
 ```
@@ -407,32 +461,21 @@ Set alerts for:
 ## 🔐 Security Considerations
 
 1. **Environment Variables**: Never commit `.env` to git
-2. **IAM Permissions**: Use least-privilege IAM policy
-3. **Database**: Use connection pooling and parameterized queries (SQLAlchemy handles this)
-4. **CORS**: Configure based on client domains
-5. **Rate Limiting**: Implement at API gateway level (future)
-6. **Validation**: All inputs validated with Pydantic
+2. **JWT Secret**: Use a strong, random secret key in production
+3. **IAM Permissions**: Use least-privilege IAM policy
+4. **Database**: Use connection pooling and parameterized queries (SQLAlchemy handles this)
+5. **CORS**: Configure based on client domains
+6. **Password Storage**: Passwords hashed with bcrypt
+7. **Validation**: All inputs validated with Pydantic
 
 ## 🚀 Deployment
 
 ### Docker
 
-```dockerfile
-FROM python:3.11-slim
+The included Dockerfile and docker-compose.yml run the full stack locally with LocalStack.
 
-WORKDIR /app
-COPY requirements.txt .
-RUN pip install -r requirements.txt
-
-COPY . .
-
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
-```
-
-Build and run:
 ```bash
-docker build -t notification-system .
-docker run -p 8000:8000 --env-file .env notification-system
+docker-compose up -d
 ```
 
 ### Kubernetes
@@ -463,7 +506,6 @@ spec:
             secretKeyRef:
               name: notification-secrets
               key: database-url
-        # ... more env vars
         livenessProbe:
           httpGet:
             path: /health
@@ -478,7 +520,6 @@ Deploy FastAPI and consumers as separate ECS services:
 
 - **FastAPI Service**: 3-10 tasks (auto-scale on CPU)
 - **Push Consumer**: 2-10 tasks (auto-scale on SQS queue depth)
-- **Analytics Consumer**: 1-3 tasks
 
 Use CloudFormation or Terraform for infrastructure as code.
 
@@ -492,7 +533,7 @@ tail -f logs/push_consumer.log | grep ERROR
 ```
 
 Common issues:
-- Expo token invalid (device_id not found in app)
+- Expo token invalid
 - Database connection pool exhausted
 - Network connectivity to Expo API
 
@@ -514,7 +555,7 @@ Consumer can't keep up with queue. Solutions:
 ## 📚 References
 
 - [FastAPI Documentation](https://fastapi.tiangolo.com/)
-- [AWS SNS/SQS Documentation](https://docs.aws.amazon.com/sns/)
+- [AWS SQS Documentation](https://docs.aws.amazon.com/sqs/)
 - [Expo Push API](https://docs.expo.dev/push-notifications/)
 - [SQLAlchemy ORM](https://docs.sqlalchemy.org/)
 

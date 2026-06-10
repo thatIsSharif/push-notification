@@ -1,6 +1,6 @@
 """
 Configuration management using environment variables.
-Handles all app, database, AWS, and Expo settings.
+Handles all app, database, AWS, JWT, and Expo settings.
 """
 
 import os
@@ -22,24 +22,20 @@ class Config:
     DB_POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "20"))
     DB_MAX_OVERFLOW = int(os.getenv("DB_MAX_OVERFLOW", "40"))
 
+    # JWT
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "super-secret-key-change-in-production")
+    JWT_ALGORITHM = "HS256"
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))  # 24 hours
+
     # AWS
     AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
     AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID")
     AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY")
 
-    # SNS
-    SNS_TOPIC_ARN = os.getenv(
-        "SNS_TOPIC_ARN", "arn:aws:sns:us-east-1:123456789012:notification-topic"
-    )
-
-    # SQS
+    # SQS (direct, no SNS)
     SQS_PUSH_QUEUE_URL = os.getenv(
         "SQS_PUSH_QUEUE_URL",
         "https://sqs.us-east-1.amazonaws.com/123456789012/push-queue",
-    )
-    SQS_ANALYTICS_QUEUE_URL = os.getenv(
-        "SQS_ANALYTICS_QUEUE_URL",
-        "https://sqs.us-east-1.amazonaws.com/123456789012/analytics-queue",
     )
     SQS_VISIBILITY_TIMEOUT = int(os.getenv("SQS_VISIBILITY_TIMEOUT", "300"))
     SQS_WAIT_TIME = int(os.getenv("SQS_WAIT_TIME", "20"))
@@ -56,10 +52,6 @@ class Config:
     NOTIFICATION_RETRY_BACKOFF = int(
         os.getenv("NOTIFICATION_RETRY_BACKOFF", "5")
     )  # seconds
-
-    # Receipt Polling (for Expo ticket status)
-    RECEIPT_POLL_INTERVAL = int(os.getenv("RECEIPT_POLL_INTERVAL", "300"))  # 5 minutes
-    RECEIPT_POLL_TIMEOUT = int(os.getenv("RECEIPT_POLL_TIMEOUT", "3600"))  # 1 hour
 
     # Consumer Settings
     CONSUMER_POLL_INTERVAL = int(os.getenv("CONSUMER_POLL_INTERVAL", "5"))  # seconds

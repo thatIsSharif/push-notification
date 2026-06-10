@@ -4,15 +4,15 @@
 
 **How does it work?**
 1. API receives notification request
-2. Publishes to AWS SNS
-3. SNS fans out to SQS queues
+2. Publishes to AWS SQS
+3. Consumer polls SQS directly
 4. Consumer polls SQS
 5. Sends to Expo (handles Android, iOS, Web)
 6. Devices receive notification
 
 **Stack:**
 - Backend: FastAPI (Python)
-- Queue: AWS SNS + SQS
+- Queue: AWS SQS
 - Database: PostgreSQL
 - Push Service: Expo Push API
 

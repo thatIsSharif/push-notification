@@ -11,7 +11,7 @@ import uuid
 
 from app.config import config
 from db.session import init_db
-from app.routers import device, notification
+from app.routers import auth, device, notification
 from utils.logger import setup_logging, get_logger, RequestIdContext
 from models.schema import HealthCheckResponse, ErrorResponse
 
@@ -73,6 +73,7 @@ async def add_request_id(request: Request, call_next):
 
 
 # Include routers
+app.include_router(auth.router)
 app.include_router(device.router)
 app.include_router(notification.router)
 

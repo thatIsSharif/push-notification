@@ -1,12 +1,10 @@
 """
 Expo Push API provider implementation.
-Handles Android, iOS, and Web push through Expo service.
+Handles Android and iOS push through Expo service.
 """
 
 import httpx
-import json
-from typing import List, Dict, Any, Optional
-from datetime import datetime
+from typing import List, Any, Optional
 
 from providers.base import PushProvider, DeviceInfo, NotificationPayload, SendResponse
 from app.config import config
@@ -201,34 +199,3 @@ class ExpoProvider(PushProvider):
             )
 
         return responses
-
-    async def get_receipts(self, ticket_ids: List[str]) -> Dict[str, Dict[str, Any]]:
-        """
-        Get delivery receipts from Expo.
-
-        Polls Expo API for ticket status.
-        """
-        if not ticket_ids:
-            return {}
-
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.post(
-                    self.api_url.replace("/send", "/getReceipts"),
-                    json={"ids": ticket_ids},
-                    headers={
-                        "Authorization": f"Bearer {self.access_token}",
-                        "Content-Type": "application/json",
-                    },
-                )
-
-                if response.status_code == 200:
-                    receipts_data = response.json()
-                    return receipts_data.get("data", {})
-                else:
-                    logger.error(f"Failed to get receipts: HTTP {response.status_code}")
-                    return {}
-
-        except Exception as e:
-            logger.error(f"Error getting receipts: {str(e)}")
-            return {}

@@ -14,12 +14,41 @@ from sqlalchemy import (
     JSON,
     Index,
     UniqueConstraint,
+    ForeignKey,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class Base(DeclarativeBase):
     """Base class for all ORM models."""
+
+
+class User(Base):
+    """Registered users of the push notification system."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(
+        String(255), nullable=False, unique=True, index=True
+    )
+    email: Mapped[str] = mapped_column(
+        String(255), nullable=False, unique=True, index=True
+    )
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    devices: Mapped[list["DeviceToken"]] = relationship(
+        "DeviceToken", back_populates="user", cascade="all, delete-orphan"
+    )
+
+    def __repr__(self):
+        return f"<User {self.id}:{self.username}>"
 
 
 class DeviceToken(Base):
@@ -28,12 +57,16 @@ class DeviceToken(Base):
     __tablename__ = "device_tokens"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id"), nullable=False, index=True
+    )
     token: Mapped[str] = mapped_column(String(1024), nullable=False)
-    platform: Mapped[str] = mapped_column(
-        String(50), nullable=False, index=True
-    )  # android, ios, web
-    device_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    device_id: Mapped[str] = mapped_column(
+        String(255), nullable=False, default=""
+    )
+    device_type: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="android"
+    )  # android, ios
     device_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     app_version: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
@@ -44,13 +77,15 @@ class DeviceToken(Base):
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
 
+    user: Mapped["User"] = relationship("User", back_populates="devices")
+
     __table_args__ = (
-        UniqueConstraint("user_id", "token", name="uq_user_token"),
+        UniqueConstraint("user_id", "device_id", name="uq_user_device"),
         Index("idx_user_active", "user_id", "is_active"),
     )
 
     def __repr__(self):
-        return f"<DeviceToken {self.user_id}:{self.platform}>"
+        return f"<DeviceToken user={self.user_id} device={self.device_id}>"
 
 
 class NotificationLog(Base):
@@ -62,7 +97,9 @@ class NotificationLog(Base):
     event_id: Mapped[str] = mapped_column(
         String(36), nullable=False, unique=True, index=True
     )  # UUID
-    user_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id"), nullable=False, index=True
+    )
 
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -93,61 +130,3 @@ class NotificationLog(Base):
 
     def __repr__(self):
         return f"<NotificationLog {self.event_id}:{self.status}>"
-
-
-class NotificationReceipt(Base):
-    """Stores Expo delivery confirmations."""
-
-    __tablename__ = "notification_receipts"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    event_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    expo_ticket_id: Mapped[str] = mapped_column(
-        String(255), nullable=False, unique=True, index=True
-    )
-    user_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
-
-    status: Mapped[Optional[str]] = mapped_column(
-        String(50), nullable=True
-    )  # ok, error, delivered
-    message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    details: Mapped[Optional[dict]] = mapped_column(JSON, default={})
-
-    received_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, index=True
-    )
-
-    __table_args__ = (Index("idx_event_ticket", "event_id", "expo_ticket_id"),)
-
-    def __repr__(self):
-        return f"<NotificationReceipt {self.expo_ticket_id}:{self.status}>"
-
-
-class AnalyticsEvent(Base):
-    """Analytics and engagement tracking."""
-
-    __tablename__ = "analytics_events"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    event_id: Mapped[Optional[str]] = mapped_column(
-        String(36), nullable=True, index=True
-    )
-    event_type: Mapped[Optional[str]] = mapped_column(
-        String(100), nullable=True, index=True
-    )  # notification_sent, delivered, clicked, error
-    user_id: Mapped[Optional[str]] = mapped_column(
-        String(255), nullable=True, index=True
-    )
-
-    data: Mapped[Optional[dict]] = mapped_column(JSON, default={})
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, index=True
-    )
-
-    __table_args__ = (
-        Index("idx_user_event", "user_id", "event_type"),
-        Index("idx_event_time", "event_type", "created_at"),
-    )
-
-    def __repr__(self):
-        return f"<AnalyticsEvent {self.event_type}:{self.user_id}>"
