@@ -16,7 +16,7 @@ from models.schema import (
     NotificationRequest,
     NotificationStatusEnum,
 )
-from producers.sns_producer import SNSProducer
+from producers.sqs_producer import SQSProducer
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -33,17 +33,17 @@ def _new_event_id() -> str:
 class NotificationService:
     """Service for managing notifications."""
 
-    def __init__(self, db: Session, sns_producer: Optional[SNSProducer] = None) -> None:
+    def __init__(self, db: Session, sqs_producer: Optional[SQSProducer] = None) -> None:
         self.db = db
-        self.sns_producer = sns_producer or SNSProducer()
+        self.sqs_producer = sqs_producer or SQSProducer()
 
     # ------------------------------------------------------------------
     # Write operations
     # ------------------------------------------------------------------
 
-    def create_and_send(self, request: NotificationRequest) -> tuple[str, bool]:
+    def create_and_send(self, request: NotificationRequest, user_id: int) -> tuple[str, bool]:
         """
-        Create a notification log entry and publish to SNS.
+        Create a notification log entry and publish directly to SQS.
 
         Returns (event_id, success).
         """
@@ -52,7 +52,7 @@ class NotificationService:
         try:
             notification = NotificationLog(
                 event_id=event_id,
-                user_id=str(request.user_id),
+                user_id=user_id,
                 title=str(request.title),
                 body=str(request.body) if request.body else None,
                 data=dict(request.data or {}),
@@ -64,12 +64,12 @@ class NotificationService:
 
             logger.info(
                 "Created notification entry",
-                extra={"event_id": event_id, "user_id": request.user_id},
+                extra={"event_id": event_id, "user_id": user_id},
             )
 
-            success = self.sns_producer.publish_notification(
+            success = self.sqs_producer.publish_notification(
                 event_id=event_id,
-                user_id=str(request.user_id),
+                user_id=user_id,
                 title=str(request.title),
                 body=str(request.body) if request.body else None,
                 data=dict(request.data or {}),
@@ -81,12 +81,12 @@ class NotificationService:
             if success:
                 notification.status = str(NotificationStatusEnum.QUEUED)
                 notification.queued_at = _utcnow()
-                logger.info("Published to SNS", extra={"event_id": event_id})
+                logger.info("Published to SQS", extra={"event_id": event_id})
             else:
                 notification.status = str(NotificationStatusEnum.FAILED)
                 notification.failed_at = _utcnow()
-                notification.last_error = "Failed to publish to SNS"
-                logger.error("Failed to publish to SNS", extra={"event_id": event_id})
+                notification.last_error = "Failed to publish to SQS"
+                logger.error("Failed to publish to SQS", extra={"event_id": event_id})
 
             self.db.commit()
             return event_id, success
@@ -95,14 +95,14 @@ class NotificationService:
             self.db.rollback()
             logger.exception(
                 "Error creating notification",
-                extra={"user_id": request.user_id},
+                extra={"user_id": user_id},
             )
             raise RuntimeError("Failed to create and send notification") from exc
 
     def send_to_all_users(
         self,
         request: AllUsersNotificationRequest,
-    ) -> tuple[list[str], list[str]]:
+    ) -> tuple[list[str], list[int]]:
         """
         Broadcast a notification to all users with active devices.
 
@@ -114,7 +114,7 @@ class NotificationService:
                 .filter(DeviceToken.is_active == True)  # noqa: E712
                 .all()
             )
-            user_ids: list[str] = [str(row[0]) for row in rows]
+            user_ids: list[int] = [int(row[0]) for row in rows]
 
             logger.info(
                 "Broadcast notification started",
@@ -138,7 +138,7 @@ class NotificationService:
                 self.db.add(notification)
                 self.db.commit()
 
-                success = self.sns_producer.publish_notification(
+                success = self.sqs_producer.publish_notification(
                     event_id=event_id,
                     user_id=user_id,
                     title=str(request.title),
@@ -159,7 +159,7 @@ class NotificationService:
                 else:
                     notification.status = str(NotificationStatusEnum.FAILED)
                     notification.failed_at = _utcnow()
-                    notification.last_error = "Failed to publish to SNS"
+                    notification.last_error = "Failed to publish to SQS"
                     logger.error(
                         "Broadcast publish failed",
                         extra={"event_id": event_id, "user_id": user_id},
@@ -263,7 +263,7 @@ class NotificationService:
             .first()
         )
 
-    def get_user_devices_for_notification(self, user_id: str) -> list[DeviceToken]:
+    def get_user_devices_for_notification(self, user_id: int) -> list[DeviceToken]:
         """Return all active device tokens for a user."""
         return (
             self.db.query(DeviceToken)

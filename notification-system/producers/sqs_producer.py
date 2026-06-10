@@ -1,6 +1,6 @@
 """
-SNS producer for publishing notification events.
-Abstracts AWS SNS interaction.
+SQS producer for publishing notification events directly to SQS.
+Replaces the previous SNS → SQS fan-out since there is only a single consumer.
 """
 
 import json
@@ -15,33 +15,29 @@ from utils.logger import get_logger
 logger = get_logger(__name__)
 
 
-class SNSProducer:
-    """Publishes notification events to an SNS topic."""
+class SQSProducer:
+    """Publishes notification events directly to an SQS queue."""
 
     def __init__(self) -> None:
-        self.sns_client = boto3.client(
-            "sns",
+        self.sqs_client = boto3.client(
+            "sqs",
             region_name=config.AWS_REGION,
             aws_access_key_id=config.AWS_ACCESS_KEY_ID,
             aws_secret_access_key=config.AWS_SECRET_ACCESS_KEY,
             endpoint_url=config.AWS_ENDPOINT_URL,
         )
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-
     def publish_notification(
         self,
         event_id: str,
-        user_id: str,
+        user_id: int,
         title: str,
         body: Optional[str],
         data: dict[str, Any],
         **kwargs: Any,
     ) -> bool:
         """
-        Publish a notification event to SNS.
+        Publish a notification event directly to SQS.
 
         Returns True if published successfully, False otherwise.
         """
@@ -55,58 +51,39 @@ class SNSProducer:
         }
 
         try:
-            response = self.sns_client.publish(
-                TopicArn=config.SNS_TOPIC_ARN,
-                Message=json.dumps(message),
-                Subject="Notification Event",
+            response = self.sqs_client.send_message(
+                QueueUrl=config.SQS_PUSH_QUEUE_URL,
+                MessageBody=json.dumps(message),
                 MessageAttributes={
                     "event_type": {
                         "StringValue": "notification",
                         "DataType": "String",
                     },
                     "user_id": {
-                        "StringValue": user_id,
+                        "StringValue": str(user_id),
                         "DataType": "String",
                     },
                 },
             )
 
-            sns_message_id: str = str(response.get("MessageId", ""))
+            sqs_message_id: str = str(response.get("MessageId", ""))
             logger.info(
-                "Published notification to SNS",
-                extra={"event_id": event_id, "sns_message_id": sns_message_id},
+                "Published notification to SQS",
+                extra={"event_id": event_id, "sqs_message_id": sqs_message_id},
             )
             return True
 
         except ClientError as exc:
             error_code: str = str(exc.response["Error"]["Code"])
             logger.error(
-                "Failed to publish to SNS",
+                "Failed to publish to SQS",
                 extra={"event_id": event_id, "error_code": error_code},
             )
             return False
 
         except Exception:
             logger.exception(
-                "Unexpected error publishing to SNS",
+                "Unexpected error publishing to SQS",
                 extra={"event_id": event_id},
             )
             return False
-
-    def publish_batch(self, events: list[dict[str, Any]]) -> dict[str, int]:
-        """
-        Publish multiple notification events sequentially.
-
-        Returns a dict with 'published' and 'failed' counts.
-        """
-        results: dict[str, int] = {"published": 0, "failed": 0}
-
-        for event in events:
-            key = "published" if self.publish_notification(**event) else "failed"
-            results[key] += 1
-
-        logger.info(
-            "Batch publish complete",
-            extra={"published": results["published"], "failed": results["failed"]},
-        )
-        return results

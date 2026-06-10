@@ -124,14 +124,9 @@ class PushConsumer:
         message_id = message["MessageId"]
 
         try:
-            # Parse SNS message
+            # Parse message directly (no SNS wrapper)
             body = json.loads(message["Body"])
-
-            # SNS wraps the actual message
-            if "Message" in body:
-                payload = json.loads(body["Message"])
-            else:
-                payload = body
+            payload = body
 
             logger.info(
                 "Processing message",
@@ -148,7 +143,7 @@ class PushConsumer:
             sound = payload.get("sound")
             priority = payload.get("priority", "high")
 
-            if not all([event_id, user_id, title]):
+            if not all([event_id, user_id is not None, title]):
                 logger.warning(f"Invalid message payload: {payload}")
                 self._delete_message(receipt_handle)
                 return
@@ -194,7 +189,7 @@ class PushConsumer:
                 expo_devices = [
                     DeviceInfo(
                         token=device.token,
-                        platform=device.platform,
+                        platform=device.device_type,
                         device_id=device.device_id,
                     )
                     for device in devices

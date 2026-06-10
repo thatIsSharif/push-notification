@@ -38,7 +38,7 @@ services:
       - "4566:4566"
 
     environment:
-      SERVICES: sns,sqs
+      SERVICES: sqs
       DEBUG: 1
       AWS_DEFAULT_REGION: us-east-1
       AWS_ACCESS_KEY_ID: test
@@ -81,11 +81,9 @@ services:
       # IMPORTANT
       AWS_ENDPOINT_URL: http://localstack:4566
 
-      SNS_TOPIC_ARN: arn:aws:sns:us-east-1:000000000000:notification-topic
-
       SQS_PUSH_QUEUE_URL: http://localstack:4566/000000000000/push-queue
 
-      SQS_ANALYTICS_QUEUE_URL: http://localstack:4566/000000000000/analytics-queue
+      JWT_SECRET_KEY: dev-secret-key-change-in-production
 
       EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN}
 
@@ -133,11 +131,7 @@ services:
       # IMPORTANT
       AWS_ENDPOINT_URL: http://localstack:4566
 
-      SNS_TOPIC_ARN: arn:aws:sns:us-east-1:000000000000:notification-topic
-
       SQS_PUSH_QUEUE_URL: http://localstack:4566/000000000000/push-queue
-
-      SQS_ANALYTICS_QUEUE_URL: http://localstack:4566/000000000000/analytics-queue
 
       EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN}
 

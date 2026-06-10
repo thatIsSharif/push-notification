@@ -8,11 +8,10 @@ from datetime import datetime
 from enum import Enum
 
 
-class PlatformEnum(str, Enum):
-    """Supported notification platforms."""
+class DeviceTypeEnum(str, Enum):
+    """Supported device types."""
     ANDROID = "android"
     IOS = "ios"
-    WEB = "web"
 
 
 class NotificationStatusEnum(str, Enum):
@@ -26,22 +25,60 @@ class NotificationStatusEnum(str, Enum):
     DLQ = "DLQ"
 
 
+# ---------------------------------------------------------------------------
+# Auth
+# ---------------------------------------------------------------------------
+
+class UserRegisterRequest(BaseModel):
+    """Request to register a new user."""
+    username: str = Field(..., min_length=3, max_length=50)
+    email: str = Field(..., max_length=255)
+    password: str = Field(..., min_length=6, max_length=128)
+    device_type: Optional[DeviceTypeEnum] = Field(
+        DeviceTypeEnum.ANDROID, description="Type of device for push notifications"
+    )
+
+
+class UserLoginRequest(BaseModel):
+    """Request to log in."""
+    username: str = Field(..., min_length=1, max_length=50)
+    password: str = Field(..., min_length=1, max_length=128)
+    device_type: Optional[DeviceTypeEnum] = Field(
+        DeviceTypeEnum.ANDROID, description="Type of device for push notifications"
+    )
+
+
+class UserResponse(BaseModel):
+    """Public user information."""
+    id: int
+    username: str
+    email: str
+    is_active: bool
+    created_at: datetime
+
+
+class TokenResponse(BaseModel):
+    """Response with JWT token and user info."""
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
+
+
 # Device Registration
 class DeviceRegisterRequest(BaseModel):
     """Request to register a device token."""
-    user_id: str = Field(..., min_length=1, max_length=255)
     token: str = Field(..., min_length=10, max_length=1024, description="Expo push token")
-    platform: PlatformEnum
-    device_id: Optional[str] = Field(None, max_length=255)
+    device_id: str = Field(..., min_length=1, max_length=255, description="Unique device identifier")
+    device_type: DeviceTypeEnum = Field(..., description="Device type (android or ios)")
     device_name: Optional[str] = Field(None, max_length=255)
     app_version: Optional[str] = Field(None, max_length=50)
 
 
 class DeviceRegisterResponse(BaseModel):
     """Response from device registration."""
-    device_id: Optional[str]
-    user_id: str
-    platform: str
+    device_id: str
+    user_id: int
+    device_type: str
     status: str = "registered"
     is_active: bool
     timestamp: datetime
@@ -50,7 +87,6 @@ class DeviceRegisterResponse(BaseModel):
 # Notifications
 class NotificationRequest(BaseModel):
     """Request to send a notification."""
-    user_id: str = Field(..., min_length=1, max_length=255)
     title: str = Field(..., min_length=1, max_length=255)
     body: Optional[str] = Field(None, max_length=1000)
     data: Optional[Dict[str, Any]] = Field(default_factory=dict)
@@ -60,7 +96,7 @@ class NotificationRequest(BaseModel):
 
 
 class AllUsersNotificationRequest(BaseModel):
-    """Request to send a notification."""
+    """Request to send a notification to all users."""
     title: str = Field(..., min_length=1, max_length=255)
     body: Optional[str] = Field(None, max_length=1000)
     data: Optional[Dict[str, Any]] = Field(default_factory=dict)
@@ -68,11 +104,12 @@ class AllUsersNotificationRequest(BaseModel):
     sound: Optional[str] = None
     priority: Optional[str] = Field(None, pattern="^(high|normal)$")
 
+
 class AllUsersNotificationResponse(BaseModel):
     """Response from sending a notification to all users."""
     event_ids: list[str]
     status: str
-    user_ids: list[str]
+    user_ids: list[int]
     timestamp: datetime
     message: str
 
@@ -81,7 +118,7 @@ class NotificationResponse(BaseModel):
     """Response from notification submission."""
     event_id: str
     status: str
-    user_id: str
+    user_id: int
     timestamp: datetime
     message: str
 
@@ -90,7 +127,7 @@ class NotificationStatusResponse(BaseModel):
     """Response with notification status."""
     event_id: str
     status: NotificationStatusEnum
-    user_id: str
+    user_id: int
     created_at: datetime
     delivered_at: Optional[datetime] = None
     attempt_count: int
@@ -101,9 +138,9 @@ class NotificationStatusResponse(BaseModel):
 class DeviceTokenResponse(BaseModel):
     """Device token information."""
     id: int
-    user_id: str
-    platform: str
-    device_id: Optional[str]
+    user_id: int
+    device_id: str
+    device_type: str
     is_active: bool
     last_seen_at: datetime
     registered_at: datetime
@@ -111,7 +148,7 @@ class DeviceTokenResponse(BaseModel):
 
 class UserDevicesResponse(BaseModel):
     """Response with all user devices."""
-    user_id: str
+    user_id: int
     devices: list[DeviceTokenResponse]
     count: int
 

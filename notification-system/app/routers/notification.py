@@ -1,5 +1,6 @@
 """
 Notification routes.
+All endpoints require JWT authentication.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -13,9 +14,11 @@ from models.schema import (
     AllUsersNotificationRequest,
     AllUsersNotificationResponse,
 )
+from models.database import User
 from services.notification_service import NotificationService
 from db.session import get_db
 from utils.logger import get_logger, RequestIdContext
+from utils.auth import get_current_user
 
 logger = get_logger(__name__)
 
@@ -24,33 +27,37 @@ router = APIRouter(prefix="/notify", tags=["notification"])
 
 @router.post("", response_model=NotificationResponse)
 async def send_notification(
-    request: NotificationRequest, db: Session = Depends(get_db)
+    request: NotificationRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
-    Send a notification to a user.
+    Send a notification to the authenticated user.
+
+    The user identity is derived from the JWT token - the notification
+    is delivered to all active devices registered for that user.
 
     This is async - the notification is queued immediately and processed
-    by consumer processes. Returns event_id for tracking.
-
-    The notification will be delivered to all active devices registered for the user.
+    by consumer processes.
     """
+    user_id = current_user.id
     request_id = RequestIdContext.generate_id()
 
     logger.info(
         "Notification send request",
-        extra={"user_id": request.user_id, "request_id": request_id},
+        extra={"user_id": user_id, "request_id": request_id},
     )
 
     try:
         service = NotificationService(db)
-        event_id, success = service.create_and_send(request)
+        event_id, success = service.create_and_send(request, user_id)
 
         if not success:
             logger.warning(
                 "Failed to publish notification",
                 extra={
                     "event_id": event_id,
-                    "user_id": request.user_id,
+                    "user_id": user_id,
                     "request_id": request_id,
                 },
             )
@@ -63,7 +70,7 @@ async def send_notification(
             "Notification queued successfully",
             extra={
                 "event_id": event_id,
-                "user_id": request.user_id,
+                "user_id": user_id,
                 "request_id": request_id,
             },
         )
@@ -71,7 +78,7 @@ async def send_notification(
         return NotificationResponse(
             event_id=event_id,
             status="REQUESTED",
-            user_id=request.user_id,
+            user_id=user_id,
             timestamp=datetime.utcnow(),
             message="Notification queued for delivery",
         )
@@ -81,7 +88,7 @@ async def send_notification(
     except Exception as e:
         logger.error(
             f"Error sending notification: {str(e)}",
-            extra={"user_id": request.user_id, "request_id": request_id},
+            extra={"user_id": user_id, "request_id": request_id},
         )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -91,10 +98,13 @@ async def send_notification(
 
 @router.post("/broadcast", response_model=AllUsersNotificationResponse)
 async def broadcast_notification(
-    request: AllUsersNotificationRequest, db: Session = Depends(get_db)
+    request: AllUsersNotificationRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
     Send notification to all registered users.
+    Requires admin privileges (currently any authenticated user).
     """
 
     try:
@@ -119,8 +129,12 @@ async def broadcast_notification(
 
 
 @router.get("/status/{event_id}", response_model=NotificationStatusResponse)
-async def get_notification_status(event_id: str, db: Session = Depends(get_db)):
-    """Get the current status of a notification."""
+async def get_notification_status(
+    event_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Get the current status of a notification (own notifications only)."""
 
     try:
         service = NotificationService(db)
@@ -129,6 +143,13 @@ async def get_notification_status(event_id: str, db: Session = Depends(get_db)):
         if not notification:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found"
+            )
+
+        # Users can only see their own notifications
+        if notification.user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Not authorized to view this notification",
             )
 
         return NotificationStatusResponse(

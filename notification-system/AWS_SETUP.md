@@ -9,7 +9,7 @@
 
 ---
 
-## Step 1: Create SNS Topic
+## Step 1: Skip (Direct SQS)
 
 ```bash
 # Create the main notification topic
