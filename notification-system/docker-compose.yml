@@ -1,0 +1,175 @@
+version: '3.8'
+
+services:
+  # ==========================================
+  # PostgreSQL
+  # ==========================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: notification_db
+
+    environment:
+      POSTGRES_USER: notification_user
+      POSTGRES_PASSWORD: notification_password
+      POSTGRES_DB: notifications
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notification_user -d notifications"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    restart: unless-stopped
+
+  # ==========================================
+  # LOCALSTACK
+  # ==========================================
+  localstack:
+    image: localstack/localstack:3.0
+    container_name: notification_localstack
+
+    ports:
+      - "4566:4566"
+
+    environment:
+      SERVICES: sns,sqs
+      DEBUG: 1
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+
+    volumes:
+      - "./aws-init:/etc/localstack/init/ready.d"
+
+    depends_on:
+      - postgres
+
+    restart: unless-stopped
+
+  # ==========================================
+  # FASTAPI API
+  # ==========================================
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: notification_api
+
+    command: >
+      python -m uvicorn app.main:app
+      --host 0.0.0.0
+      --port 8000
+      --reload
+
+    ports:
+      - "8000:8000"
+
+    environment:
+      DATABASE_URL: postgresql://notification_user:notification_password@postgres:5432/notifications
+
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+
+      # IMPORTANT
+      AWS_ENDPOINT_URL: http://localstack:4566
+
+      SNS_TOPIC_ARN: arn:aws:sns:us-east-1:000000000000:notification-topic
+
+      SQS_PUSH_QUEUE_URL: http://localstack:4566/000000000000/push-queue
+
+      SQS_ANALYTICS_QUEUE_URL: http://localstack:4566/000000000000/analytics-queue
+
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN}
+
+      DEBUG: "true"
+      LOG_LEVEL: DEBUG
+      LOG_FORMAT: plain
+
+    volumes:
+      - .:/app
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      localstack:
+        condition: service_started
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    restart: unless-stopped
+
+  # ==========================================
+  # PUSH CONSUMER
+  # ==========================================
+  push_consumer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: notification_push_consumer
+
+    command: python -m consumers.push_consumer
+
+    environment:
+      DATABASE_URL: postgresql://notification_user:notification_password@postgres:5432/notifications
+
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+
+      # IMPORTANT
+      AWS_ENDPOINT_URL: http://localstack:4566
+
+      SNS_TOPIC_ARN: arn:aws:sns:us-east-1:000000000000:notification-topic
+
+      SQS_PUSH_QUEUE_URL: http://localstack:4566/000000000000/push-queue
+
+      SQS_ANALYTICS_QUEUE_URL: http://localstack:4566/000000000000/analytics-queue
+
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN}
+
+      DEBUG: "true"
+      LOG_LEVEL: DEBUG
+      LOG_FORMAT: plain
+
+    volumes:
+      - .:/app
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      localstack:
+        condition: service_started
+
+      api:
+        condition: service_healthy
+
+    restart: unless-stopped
+
+# ==========================================
+# VOLUMES
+# ==========================================
+volumes:
+  postgres_data:
+    driver: local
+
+# ==========================================
+# NETWORK
+# ==========================================
+networks:
+  default:
+    name: notification-network

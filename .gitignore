@@ -1,0 +1,100 @@
+# ==========================================
+# Python
+# ==========================================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Virtual Environment
+venv/
+venv313/
+
+# Environment Variables
+.env
+.env.local
+
+# ==========================================
+# Node / React Native / Expo
+# ==========================================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# React / Next
+.next/
+out/
+
+.claude/
+CLAUDE.md
+AGENTS.md
+.vscode/
+.idea/
+
+.claude/
+CLAUDE.md
+AGENTS.md
+
+# ==========================================
+# OS Files
+# ==========================================
+.DS_Store
+Thumbs.db
+
+# ==========================================
+# Docker
+# ==========================================
+.localstack/
+docker-data/
+
+# ==========================================
+# Logs
+# ==========================================
+logs/
+*.log
+
+# ==========================================
+# Build / Cache
+# ==========================================
+build/
+.cache/
+tmp/
+temp/
+
+# ==========================================
+# AWS / Secrets
+# ==========================================
+*.pem
+*.key
+credentials.json
+
+# ==========================================
+# Test / Coverage
+# ==========================================
+coverage/
+.coverage.*
+
+# Expo
+.expo/
+.expo-shared/
+dist/
+web-build/
+
+# ==========================================
+# Misc
+# ==========================================
+*.swp
+*.swo
+.expo/
+.expo-shared/
+.claude/
+CLAUDE.md
+AGENTS.md
+node_modules/
