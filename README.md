@@ -511,6 +511,64 @@ Consumer can't keep up with queue. Solutions:
 - Optimize database queries
 - Reduce `NOTIFICATION_BATCH_SIZE` for faster processing
 
+## 🖥️ Frontend (Web Dashboard)
+
+A Next.js 15 web dashboard for sending and broadcasting push notifications.
+
+### Tech Stack
+
+- **Next.js 16** with App Router
+- **React 19**
+- **TypeScript**
+- **Tailwind CSS v4**
+- **No authentication** (works with the backend as-is)
+
+### Quick Start
+
+```bash
+cd frontend
+cp .env.example .env.local
+# Edit .env.local with your backend URL
+npm install
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+### Environment Variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `NEXT_PUBLIC_BACKEND_URL` | `http://localhost:8000` | Backend API base URL |
+
+### Project Structure
+
+```
+frontend/
+├── src/
+│   ├── app/
+│   │   ├── layout.tsx     # Root layout
+│   │   ├── page.tsx       # Dashboard with tab navigation
+│   │   └── globals.css    # Tailwind imports
+│   ├── components/
+│   │   ├── SendNotification.tsx      # Single-user notification form
+│   │   ├── BroadcastNotification.tsx # Broadcast notification form
+│   │   └── ResponseViewer.tsx        # API response & payload viewer
+│   └── lib/
+│       └── api.ts         # API client (fetch-based)
+├── .env.example
+├── .env.local
+├── package.json
+└── tsconfig.json
+```
+
+### Screenshots
+
+> Add screenshots here showing:
+> 1. **Send Notification** — Form with User ID, Title, Body, and Data fields
+> 2. **Broadcast Notification** — Form with Title, Body, and Data fields
+> 3. **API Response** — Success/failure status and event IDs displayed
+
 ## 📚 References
 
 - [FastAPI Documentation](https://fastapi.tiangolo.com/)
